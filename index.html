@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+
+<title>Football 3D AI</title>
+
+<style>
+*{
+    box-sizing:border-box;
+    -webkit-tap-highlight-color:transparent;
+}
+
+html,body{
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#07130d;
+    font-family:Arial,sans-serif;
+    touch-action:none;
+}
+
+#game{
+    position:fixed;
+    inset:0;
+}
+
+canvas{
+    display:block;
+}
+
+#hud{
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+}
+
+#score{
+    position:absolute;
+    top:10px;
+    left:50%;
+    transform:translateX(-50%);
+    padding:9px 18px;
+    min-width:175px;
+    text-align:center;
+    border-radius:14px;
+    background:rgba(0,0,0,.72);
+    color:white;
+    font-size:16px;
+    font-weight:bold;
+    backdrop-filter:blur(5px);
+}
+
+#clock{
+    margin-top:3px;
+    font-size:11px;
+    color:#ddd;
+}
+
+#start{
+    pointer-events:auto;
+    position:absolute;
+    top:65px;
+    left:50%;
+    transform:translateX(-50%);
+    border:0;
+    border-radius:12px;
+    padding:12px 20px;
+    color:white;
+    background:#16a34a;
+    font-weight:bold;
+    box-shadow:0 4px 12px #0008;
+}
+
+#camera{
+    pointer-events:auto;
+    position:absolute;
+    top:65px;
+    right:10px;
+    border:0;
+    border-radius:12px;
+    padding:10px;
+    background:#111c;
+    color:white;
+    font-weight:bold;
+}
+
+#message{
+    position:absolute;
+    top:125px;
+    left:50%;
+    transform:translateX(-50%);
+    padding:9px 15px;
+    border-radius:10px;
+    background:#000b;
+    color:white;
+    opacity:0;
+    transition:.2s;
+}
+
+#joystick{
+    pointer-events:auto;
+    position:absolute;
+    left:18px;
+    bottom:20px;
+    width:125px;
+    height:125px;
+    border-radius:50%;
+    background:#ffffff16;
+    border:2px solid #ffffff55;
+}
+
+#knob{
+    position:absolute;
+    width:55px;
+    height:55px;
+    left:33px;
+    top:33px;
+    border-radius:50%;
+    background:#ffffff66;
+    box-shadow:0 2px 10px #0008;
+}
+
+#actions{
+    position:absolute;
+    right:12px;
+    bottom:20px;
+    display:grid;
+    grid-template-columns:72px 72px;
+    gap:8px;
+}
+
+.action{
+    pointer-events:auto;
+    height:50px;
+    border:0;
+    border-radius:12px;
+    color:white;
+    background:#172033dd;
+    font-size:10px;
+    font-weight:bold;
+    box-shadow:0 3px 8px #0007;
+}
+
+#status{
+    position:absolute;
+    bottom:8px;
+    left:50%;
+    transform:translateX(-50%);
+    color:#fff9;
+    font-size:10px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="game"></div>
+
+<div id="hud">
+
+    <div id="score">
+        🔵 BLUE 0 - 0 RED 🔴
+        <div id="clock">00:00 · HIỆP 1</div>
+    </div>
+
+    <button id="start">▶ BẮT ĐẦU TRẬN</button>
+    <button id="camera">📷 BROADCAST</button>
+
+    <div id="message"></div>
+
+    <div id="joystick">
+        <div id="knob"></div>
+    </div>
+
+    <div id="actions">
+        <button class="action" id="pass">PASS</button>
+        <button class="action" id="shoot">SHOOT</button>
+        <button class="action" id="sprint">SPRINT</button>
+        <button class="action" id="tackle">TACKLE</button>
+        <button class="action" id="cross">CROSS</button>
+        <button class="action" id="switch">SWITCH</button>
+    </div>
+
+    <div id="status">AI FOOTBALL 3D</div>
+</div>
+
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.min.js"></script>
+
+<script>
+
+if(!window.THREE){
+
+    document.getElementById("message").textContent =
+        "Không tải được Three.js. Kiểm tra Internet.";
+
+    document.getElementById("message").style.opacity=1;
+
+    throw new Error("Three.js unavailable");
+}
+
+
+/* =========================================================
+   CORE
+========================================================= */
+
+const THREE = window.THREE;
+
+const scene = new THREE.Scene();
+
+scene.background = new THREE.Color(0x07130d);
+
+scene.fog = new THREE.Fog(
+    0x07130d,
+    70,
+    180
+);
+
+
+const camera = new THREE.PerspectiveCamera(
+    55,
+    innerWidth/innerHeight,
+    .1,
+    300
+);
+
+
+const renderer = new THREE.WebGLRenderer({
+    antialias:true,
+    powerPreference:"high-performance"
+});
+
+renderer.setPixelRatio(
+    Math.min(devicePixelRatio || 1,1.6)
+);
+
+renderer.setSize(
+    innerWidth,
+    innerHeight
+);
+
+renderer.shadowMap.enabled=true;
+
+renderer.shadowMap.type=
+    THREE.PCFSoftShadowMap;
+
+document.getElementById("game")
+    .appendChild(renderer.domElement);
+
+
+/* =========================================================
+   LIGHTING
+========================================================= */
+
+const ambient =
+    new THREE.HemisphereLight(
+        0xffffff,
+        0x19351e,
+        1.8
+    );
+
+scene.add(ambient);
+
+
+const sun =
+    new THREE.DirectionalLight(
+        0xffffff,
+        2.3
+    );
+
+sun.position.set(
+    20,
+    45,
+    15
+);
+
+sun.castShadow=true;
+
+sun.shadow.mapSize.width=1024;
+sun.shadow.mapSize.height=1024;
+
+scene.add(sun);
+
+
+/* =========================================================
+   FIELD
+========================================================= */
+
+const FIELD_X=105;
+const FIELD_Z=68;
+
+const fieldGroup=new THREE.Group();
+
+scene.add(fieldGroup);
+
+
+/* grass */
+
+const grassMat =
+    new THREE.MeshStandardMaterial({
+        color:0x08753a,
+        roughness:.95
+    });
+
+
+const grass =
+    new THREE.Mesh(
+        new THREE.PlaneGeometry(
+            FIELD_X,
+            FIELD_Z
+        ),
+        grassMat
+    );
+
+grass.rotation.x=-Math.PI/2;
+grass.receiveShadow=true;
+
+fieldGroup.add(grass);
+
+
+/* darker grass stripes */
+
+for(let i=-8;i<9;i++){
+
+    const stripe =
+        new THREE.Mesh(
+            new THREE.PlaneGeometry(
+                6.5,
+                FIELD_Z
+            ),
+            new THREE.MeshBasicMaterial({
+                color:
+                    i%2===0
+                    ?0x0a793e
+                    :0x087038
+            })
+        );
+
+    stripe.rotation.x=-Math.PI/2;
+
+    stripe.position.x=i*6.5;
+
+    stripe.position.y=.006;
+
+    fieldGroup.add(stripe);
+}
+
+
+/* =========================================================
+   LINE MATERIAL
+========================================================= */
+
+const lineMat =
+    new THREE.MeshBasicMaterial({
+        color:0xffffff
+    });
+
+
+function line(x1,z1,x2,z2){
+
+    const len=Math.hypot(
+        x2-x1,
+        z2-z1
+    );
+
+    const mesh =
+        new THREE.Mesh(
+            new THREE.BoxGeometry(
+                len,
+                .035,
+                .10
+            ),
+            lineMat
+        );
+
+    mesh.position.set(
+        (x1+x2)/2,
+        .04,
+        (z1+z2)/2
+    );
+
+    mesh.rotation.y =
+        -Math.atan2(
+            z2-z1,
+            x2-x1
+        );
+
+    fieldGroup.add(mesh);
+
+    return mesh;
+}
+
+
+/* outer lines */
+
+line(
+    -FIELD_X/2,-FIELD_Z/2,
+    FIELD_X/2,-FIELD_Z/2
+);
+
+line(
+    -FIELD_X/2,FIELD_Z/2,
+    FIELD_X/2,FIELD_Z/2
+);
+
+line(
+    -FIELD_X/2,-FIELD_Z/2,
+    -FIELD_X/2,FIELD_Z/2
+);
+
+line(
+    FIELD_X/2,-FIELD_Z/2,
+    FIELD_X/2,FIELD_Z/2
+);
+
+
+/* half line */
+
+line(
+    0,-FIELD_Z/2,
+    0,FIELD_Z/2
+);
+
+
+/* center circle */
+
+function ring(radius){
+
+    const pts=[];
+
+    for(let i=0;i<=96;i++){
+
+        const a=
+            i/96*Math.PI*2;
+
+        pts.push(
+            new THREE.Vector3(
+                Math.cos(a)*radius,
+                .045,
+                Math.sin(a)*radius
+            )
+        );
+    }
+
+    const geo=
+        new THREE.BufferGeometry()
+        .setFromPoints(pts);
+
+    const l=
+        new THREE.Line(
+            geo,
+            lineMat
+        );
+
+    fieldGroup.add(l);
+}
+
+ring(9.15);
+
+const centerDot =
+    new THREE.Mesh(
+        new THREE.CircleGeometry(.22,16),
+        lineMat
+    );
+
+centerDot.rotation.x=-Math.PI/2;
+centerDot.position.y=.05;
+
+fieldGroup.add(centerDot);
+
+
+/* =========================================================
+   PENALTY AREAS
+========================================================= */
+
+function penaltyArea(zSign){
+
+    const z=
+        zSign*
+        (FIELD_Z/2);
+
+    const depth=16.5;
+    const width=40.3;
+
+    const inner=
+        zSign>0
+        ?z-depth
+        :z+depth;
+
+    line(
+        -width/2,z,
+        width/2,z
+    );
+
+    line(
+        -width/2,z,
+        -width/2,inner
+    );
+
+    line(
+        width/2,z,
+        width/2,inner
+    );
+
+    line(
+        -width/2,inner,
+        width/2,inner
+    );
+
+
+    const boxWidth=18.32;
+    const boxDepth=5.5;
+
+    const inner2=
+        zSign>0
+        ?z-boxDepth
+        :z+boxDepth;
+
+    line(
+        -boxWidth/2,z,
+        boxWidth/2,z
+    );
+
+    line(
+        -boxWidth/2,z,
+        -boxWidth/2,inner2
+    );
+
+    line(
+        boxWidth/2,z,
+        boxWidth/2,inner2
+    );
+
+    line(
+        -boxWidth/2,inner2,
+        boxWidth/2,inner2
+    );
+}
+
+penaltyArea(-1);
+penaltyArea(1);
+
+
+/* =========================================================
+   GOALS
+========================================================= */
+
+function createGoal(z){
+
+    const g=new THREE.Group();
+
+    const mat=
+        new THREE.MeshStandardMaterial({
+            color:0xffffff,
+            roughness:.7
+        });
+
+    const postGeo=
+        new THREE.CylinderGeometry(
+            .12,.12,2.5,12
+        );
+
+    const barGeo=
+        new THREE.CylinderGeometry(
+            .12,.12,7.5,12
+        );
+
+    function post(x,y,zp){
+
+        const m=
+            new THREE.Mesh(
+                postGeo,
+                mat
+            );
+
+        m.position.set(x,y,zp);
+
+        m.castShadow=true;
+
+        g.add(m);
+    }
+
+    post(-3.66,1.25,z);
+    post(3.66,1.25,z);
+
+    const bar=
+        new THREE.Mesh(
+            barGeo,
+            mat
+        );
+
+    bar.rotation.z=Math.PI/2;
+
+    bar.position.set(
+        0,
+        2.5,
+        z
+    );
+
+    g.add(bar);
+
+
+    /* net */
+
+    const netMat=
+        new THREE.MeshBasicMaterial({
+            color:0xffffff,
+            wireframe:true,
+            transparent:true,
+            opacity:.45
+        });
+
+    const net=
+        new THREE.Mesh(
+            new THREE.BoxGeometry(
+                7.4,
+                2.5,
+                3
+            ),
+            netMat
+        );
+
+    net.position.set(
+        0,
+        1.25,
+        z+(z>0?1.5:-1.5)
+    );
+
+    g.add(net);
+
+    scene.add(g);
+}
+
+createGoal(-FIELD_Z/2);
+createGoal(FIELD_Z/2);
+
+
+/* =========================================================
+   STADIUM
+========================================================= */
+
+function createStadium(){
+
+    const stadium=new THREE.Group();
+
+    const mat=
+        new THREE.MeshStandardMaterial({
+            color:0x29313b,
+            roughness:.9
+        });
+
+    for(let side of [-1,1]){
+
+        const stand=
+            new THREE.Mesh(
+                new THREE.BoxGeometry(
+                    FIELD_X+25,
+                    6,
+                    12
+                ),
+                mat
+            );
+
+        stand.position.set(
+            0,
+            2.5,
+            side*(FIELD_Z/2+8)
+        );
+
+        stand.castShadow=true;
+
+        stadium.add(stand);
+
+
+        for(let i=0;i<80;i++){
+
+            const colors=[
+                0xffffff,
+                0xff3333,
+                0x247cff,
+                0xffd52e
+            ];
+
+            const person=
+                new THREE.Mesh(
+                    new THREE.SphereGeometry(
+                        .18,
+                        6,
+                        5
+                    ),
+                    new THREE.MeshBasicMaterial({
+                        color:
+                            colors[i%colors.length]
+                    })
+                );
+
+            person.position.set(
+                -FIELD_X/2+
+                2+
+                (i%40)*2.5,
+                5+
+                Math.floor(i/40)*.7,
+                side*(FIELD_Z/2+4+
+                    Math.floor(i/40)*1.4)
+            );
+
+            stadium.add(person);
+        }
+    }
+
+
+    /* side stands */
+
+    for(let side of [-1,1]){
+
+        const stand=
+            new THREE.Mesh(
+                new THREE.BoxGeometry(
+                    12,
+                    6,
+                    FIELD_Z+20
+                ),
+                mat
+            );
+
+        stand.position.set(
+            side*(FIELD_X/2+7),
+            2.5,
+            0
+        );
+
+        stadium.add(stand);
+    }
+
+    scene.add(stadium);
+}
+
+createStadium();
+
+
+/* =========================================================
+   FLOOD LIGHTS
+========================================================= */
+
+function createLights(){
+
+    for(let x of [-45,45]){
+
+        for(let z of [-30,30]){
+
+            const pole=
+                new THREE.Mesh(
+                    new THREE.CylinderGeometry(
+                        .18,.25,18,8
+                    ),
+                    new THREE.MeshStandardMaterial({
+                        color:0x555b63
+                    })
+                );
+
+            pole.position.set(
+                x,
+                9,
+                z
+            );
+
+            scene.add(pole);
+
+
+            const light=
+                new THREE.PointLight(
+                    0xffffff,
+                    18,
+                    65
+                );
+
+            light.position.set(
+                x,
+                18,
+                z
+            );
+
+            scene.add(light);
+        }
+    }
+}
+
+createLights();
+
+
+/* =========================================================
+   PLAYER MODEL
+========================================================= */
+
+function createPlayerModel(team){
+
+    const root=new THREE.Group();
+
+    const shirtColor=
+        team==="BLUE"
+        ?0x146cff
+        :0xe32735;
+
+    const shortsColor=
+        team==="BLUE"
+        ?0x092d9e
+        :0x8e0f17;
+
+    const shirtMat=
+        new THREE.MeshStandardMaterial({
+            color:shirtColor,
+            roughness:.75
+        });
+
+    const shortsMat=
+        new THREE.MeshStandardMaterial({
+            color:shortsColor
+        });
+
+    const skinMat=
+        new THREE.MeshStandardMaterial({
+            color:0xc88762,
+            roughness:.9
+        });
+
+    const bootMat=
+        new THREE.MeshStandardMaterial({
+            color:0x111111
+        });
+
+
+    /* body */
+
+    const body=
+        new THREE.Mesh(
+            new THREE.CylinderGeometry(
+                .35,.42,1.05,10
+            ),
+            shirtMat
+        );
+
+    body.position.y=1.35;
+    body.castShadow=true;
+
+    root.add(body);
+
+
+    /* head */
+
+    const head=
+        new THREE.Mesh(
+            new THREE.SphereGeometry(
+                .27,
+                12,
+                10
+            ),
+            skinMat
+        );
+
+    head.position.y=2.12;
+    head.castShadow=true;
+
+    root.add(head);
+
+
+    /* hair */
+
+    const hair=
+        new THREE.Mesh(
+            new THREE.SphereGeometry(
+                .275,
+                10,
+                8,
+                0,
+                Math.PI*2,
+                0,
+                Math.PI*.45
+            ),
+            new THREE.MeshStandardMaterial({
+                color:0x17120e
+            })
+        );
+
+    hair.position.y=2.19;
+
+    root.add(hair);
+
+
+    /* arms */
+
+    const armGeo=
+        new THREE.CapsuleGeometry(
+            .09,.55,5,8
+        );
+
+    const leftArm=
+        new THREE.Mesh(
+            armGeo,
+            shirtMat
+        );
+
+    const rightArm=
+        new THREE.Mesh(
+            armGeo,
+            shirtMat
+        );
+
+    leftArm.position.set(
+        -.43,1.45,0
+    );
+
+    rightArm.position.set(
+        .43,1.45,0
+    );
+
+    root.add(leftArm);
+    root.add(rightArm);
+
+
+    /* legs */
+
+    const legGeo=
+        new THREE.CapsuleGeometry(
+            .12,.55,5,8
+        );
+
+    const leftLeg=
+        new THREE.Mesh(
+            legGeo,
+            shortsMat
+        );
+
+    const rightLeg=
+        new THREE.Mesh(
+            legGeo,
+            shortsMat
+        );
+
+    leftLeg.position.set(
+        -.18,.72,0
+    );
+
+    rightLeg.position.set(
+        .18,.72,0
+    );
+
+    root.add(leftLeg);
+    root.add(rightLeg);
+
+
+    /* boots */
+
+    const bootGeo=
+        new THREE.BoxGeometry(
+            .22,.12,.42
+        );
+
+    const leftBoot=
+        new THREE.Mesh(
+            bootGeo,
+            bootMat
+        );
+
+    const rightBoot=
+        new THREE.Mesh(
+            bootGeo,
+            bootMat
+        );
+
+    leftBoot.position.set(
+        -.18,.25,.12
+    );
+
+    rightBoot.position.set(
+        .18,.25,.12
+    );
+
+    root.add(leftBoot);
+    root.add(rightBoot);
+
+
+    return {
+        root,
+        body,
+        head,
+        leftArm,
+        rightArm,
+        leftLeg,
+        rightLeg,
+        leftBoot,
+        rightBoot
+    };
+}
+
+
+/* =========================================================
+   PLAYER DATA
+========================================================= */
+
+const roles=[
+    "GK","CB","LB","RB",
+    "CDM","CM","CAM",
+    "LW","RW","ST"
+];
+
+const players=[];
+
+function formationPosition(team,role){
+
+    const d=
+        team==="BLUE"
+        ?-1
+        :1;
+
+    const data={
+        GK:[0,31],
+        CB:[-8,23],
+        LB:[-25,21],
+        RB:[25,21],
+        CDM:[0,15],
+        CM:[-8,9],
+        CAM:[8,7],
+        LW:[-27,9],
+        RW:[27,9],
+        ST:[0,5]
+    };
+
+    const p=data[role];
+
+    return {
+        x:p[0],
+        z:p[1]*d
+    };
+}
+
+
+function makePlayer(team,role,index){
+
+    const model=
+        createPlayerModel(team);
+
+    scene.add(model.root);
+
+
+    const pos=
+        formationPosition(
+            team,
+            role
+        );
+
+
+    const p={
+
+        team,
+        role,
+        number:index+1,
+
+        name:
+            team+
+            " "+
+            role+
+            " "+
+            (index+1),
+
+        x:pos.x,
+        z:pos.z,
+
+        vx:0,
+        vz:0,
+
+        speed:
+            4.0+
+            Math.random()*1.8,
+
+        acceleration:
+            8+
+            Math.random()*3,
+
+        stamina:
+            .8+
+            Math.random()*.2,
+
+        strength:
+            .65+
+            Math.random()*.35,
+
+        passing:
+            .65+
+            Math.random()*.35,
+
+        shooting:
+            .6+
+            Math.random()*.4,
+
+        dribbling:
+            .6+
+            Math.random()*.4,
+
+        defending:
+            .6+
+            Math.random()*.4,
+
+        heading:
+            .6+
+            Math.random()*.4,
+
+        positioning:
+            .6+
+            Math.random()*.4,
+
+        reaction:
+            .5+
+            Math.random()*.5,
+
+        model,
+
+        hasBall:false,
+
+        action:"IDLE",
+
+        selected:false,
+
+        sprint:false,
+
+        yellow:0,
+
+        red:false,
+
+        anim:Math.random()*10
+    };
+
+
+    model.root.position.set(
+        p.x,
+        0,
+        p.z
+    );
+
+    return p;
+}
+
+
+for(let i=0;i<10;i++)
+    players.push(
+        makePlayer(
+            "BLUE",
+            roles[i],
+            i
+        )
+    );
+
+for(let i=0;i<10;i++)
+    players.push(
+        makePlayer(
+            "RED",
+            roles[i],
+            i
+        )
+    );
+
+
+/* =========================================================
+   BALL
+========================================================= */
+
+const ball=
+    new THREE.Mesh(
+        new THREE.SphereGeometry(
+            .22,
+            16,
+            12
+        ),
+        new THREE.MeshStandardMaterial({
+            color:0xffffff,
+            roughness:.4
+        })
+    );
+
+ball.castShadow=true;
+
+scene.add(ball);
+
+const ballPhysics={
+
+    x:0,
+    y:.25,
+    z:0,
+
+    vx:0,
+    vy:0,
+    vz:0
+};
+
+
+/* =========================================================
+   REFEREE
+========================================================= */
+
+const refereeModel=
+    createPlayerModel("BLUE");
+
+refereeModel.root.scale.set(
+    .82,.82,.82
+);
+
+refereeModel.root.traverse(o=>{
+
+    if(o.isMesh){
+
+        if(
+            o.material &&
+            o.material.color
+        ){
+            o.material=
+                o.material.clone();
+
+            o.material.color.set(
+            
